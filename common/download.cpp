@@ -9,7 +9,8 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
-#include <filesystem>
+#include "../ggml/src/ggml-fs.h"
+namespace fs = ggml_fs;
 #include <fstream>
 #include <future>
 #include <map>
@@ -113,7 +114,7 @@ static void write_etag(const std::string & path, const std::string & etag) {
 
 static std::string read_etag(const std::string & path) {
     const std::string etag_path = path + ".etag";
-    if (!std::filesystem::exists(etag_path)) {
+    if (!fs::exists(etag_path)) {
         return {};
     }
     std::ifstream etag_in(etag_path);
@@ -308,7 +309,7 @@ static int common_download_file_single_online(const std::string        & url,
     }
     cli.set_default_headers(headers);
 
-    const bool file_exists = std::filesystem::exists(path);
+    const bool file_exists = fs::exists(path);
 
     std::string last_etag;
     if (file_exists) {
@@ -373,9 +374,9 @@ static int common_download_file_single_online(const std::string        & url,
 
         size_t existing_size = 0;
 
-        if (std::filesystem::exists(path_temporary)) {
+        if (fs::exists(path_temporary)) {
             if (supports_ranges) {
-                existing_size = std::filesystem::file_size(path_temporary);
+                existing_size = fs::file_size(path_temporary);
             } else if (remove(path_temporary.c_str()) != 0) {
                 LOG_ERR("%s: unable to delete file: %s\n", __func__, path_temporary.c_str());
                 return -1;
@@ -445,7 +446,7 @@ int common_download_file_single(const std::string & url,
         return common_download_file_single_online(url, path, bearer_token, headers);
     }
 
-    if (!std::filesystem::exists(path)) {
+    if (!fs::exists(path)) {
         LOG_ERR("%s: required file is not available in cache (offline mode): %s\n", __func__, path.c_str());
         return -1;
     }
@@ -598,7 +599,7 @@ common_hf_file_res common_get_hf_file(const std::string & hf_repo_with_tag,
         }
     }
     if (res_code == 0) {
-        if (std::filesystem::exists(cached_response_path)) {
+        if (fs::exists(cached_response_path)) {
             LOG_WRN("trying to read manifest from cache: %s\n", cached_response_path.c_str());
             res_str = read_file(cached_response_path);
             res_code = 200;

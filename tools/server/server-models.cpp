@@ -16,8 +16,43 @@
 #include <atomic>
 #include <chrono>
 #include <queue>
-#include <filesystem>
 #include <cstring>
+#include <climits>
+#include <cstdlib>
+
+// Minimal path helper for GCC < 9 compatibility
+namespace models_fs {
+    struct path {
+        std::string p;
+        path() = default;
+        path(const char * s) : p(s ? s : "") {}
+        path(const std::string & s) : p(s) {}
+        path(const wchar_t * ws) {
+            if (ws) {
+                size_t len = wcslen(ws);
+                p.resize(len);
+                for (size_t i = 0; i < len; i++) p[i] = static_cast<char>(ws[i]);
+            }
+        }
+        std::string string() const { return p; }
+        const char * c_str() const { return p.c_str(); }
+    };
+    inline path canonical(const path & p) {
+#ifdef _WIN32
+        char buf[MAX_PATH];
+        if (GetFullPathNameA(p.c_str(), MAX_PATH, buf, nullptr)) {
+            return path(buf);
+        }
+        return p;
+#else
+        char buf[PATH_MAX];
+        if (realpath(p.c_str(), buf)) {
+            return path(buf);
+        }
+        return p;
+#endif
+    }
+}
 
 #ifdef _WIN32
 #include <winsock2.h>
@@ -45,14 +80,14 @@ extern char **environ;
 // ref: https://github.com/ggml-org/llama.cpp/issues/17862
 #define CHILD_ADDR "127.0.0.1"
 
-static std::filesystem::path get_server_exec_path() {
+static models_fs::path get_server_exec_path() {
 #if defined(_WIN32)
     wchar_t buf[32768] = { 0 };  // Large buffer to handle long paths
     DWORD len = GetModuleFileNameW(nullptr, buf, _countof(buf));
     if (len == 0 || len >= _countof(buf)) {
         throw std::runtime_error("GetModuleFileNameW failed or path too long");
     }
-    return std::filesystem::path(buf);
+    return models_fs::path(buf);
 #elif defined(__APPLE__) && defined(__MACH__)
     char small_path[PATH_MAX];
     uint32_t size = sizeof(small_path);
@@ -60,18 +95,18 @@ static std::filesystem::path get_server_exec_path() {
     if (_NSGetExecutablePath(small_path, &size) == 0) {
         // resolve any symlinks to get absolute path
         try {
-            return std::filesystem::canonical(std::filesystem::path(small_path));
+            return models_fs::canonical(models_fs::path(small_path));
         } catch (...) {
-            return std::filesystem::path(small_path);
+            return models_fs::path(small_path);
         }
     } else {
         // buffer was too small, allocate required size and call again
         std::vector<char> buf(size);
         if (_NSGetExecutablePath(buf.data(), &size) == 0) {
             try {
-                return std::filesystem::canonical(std::filesystem::path(buf.data()));
+                return models_fs::canonical(models_fs::path(buf.data()));
             } catch (...) {
-                return std::filesystem::path(buf.data());
+                return models_fs::path(buf.data());
             }
         }
         throw std::runtime_error("_NSGetExecutablePath failed after buffer resize");
@@ -82,7 +117,7 @@ static std::filesystem::path get_server_exec_path() {
     if (count <= 0) {
         throw std::runtime_error("failed to resolve /proc/self/exe");
     }
-    return std::filesystem::path(std::string(path, count));
+    return models_fs::path(std::string(path, count));
 #endif
 }
 

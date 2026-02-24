@@ -11,9 +11,9 @@
 #    include <dlfcn.h>
 #    include <unistd.h>
 #endif
-#include <filesystem>
+#include "ggml-fs.h"
 
-namespace fs = std::filesystem;
+namespace fs = ggml_fs;
 
 #ifdef _WIN32
 

@@ -15,7 +15,26 @@
 #include <cstddef>
 #include <cinttypes>
 #include <memory>
-#include <filesystem>
+
+// Minimal path helper for GCC < 9 compatibility
+namespace server_fs {
+    struct path {
+        std::string p;
+        path() = default;
+        path(const char * s) : p(s ? s : "") {}
+        path(const std::string & s) : p(s) {}
+        std::string string() const { return p; }
+        path filename() const {
+            size_t slash = p.find_last_of("/\\");
+            return (slash == std::string::npos) ? *this : path(p.substr(slash + 1));
+        }
+        path stem() const {
+            std::string name = filename().string();
+            size_t dot = name.rfind('.');
+            return (dot == std::string::npos || dot == 0) ? path(name) : path(name.substr(0, dot));
+        }
+    };
+}
 
 // fix problem with std::min and std::max
 #if defined(_WIN32)
@@ -820,7 +839,7 @@ private:
             model_name = params_base.model.name;
         } else {
             // fallback: derive model name from file name
-            auto model_path = std::filesystem::path(params_base.model.path);
+            auto model_path = server_fs::path(params_base.model.path);
             model_name = model_path.filename().string();
         }
 

@@ -7,9 +7,44 @@
 #include <cstdlib>
 #include <string>
 #include <vector>
-#include <filesystem>
 #include <fstream>
 #include <regex>
+#include <sys/stat.h>
+
+// Minimal path helper for GCC < 9 compatibility
+namespace debug_fs {
+    struct path {
+        std::string p;
+        path() = default;
+        path(const char * s) : p(s ? s : "") {}
+        path(const std::string & s) : p(s) {}
+        std::string string() const { return p; }
+        const char * c_str() const { return p.c_str(); }
+        path stem() const {
+            size_t slash = p.find_last_of("/\\");
+            std::string name = (slash == std::string::npos) ? p : p.substr(slash + 1);
+            size_t dot = name.rfind('.');
+            return (dot == std::string::npos || dot == 0) ? path(name) : path(name.substr(0, dot));
+        }
+        path operator/(const path & other) const {
+            if (p.empty()) return other;
+            if (other.p.empty()) return *this;
+            char sep = '/';
+#ifdef _WIN32
+            sep = '\\';
+#endif
+            if (p.back() == '/' || p.back() == '\\') return path(p + other.p);
+            return path(p + sep + other.p);
+        }
+    };
+    inline bool create_directory(const path & p) {
+#ifdef _WIN32
+        return _mkdir(p.string().c_str()) == 0 || errno == EEXIST;
+#else
+        return mkdir(p.string().c_str(), 0755) == 0 || errno == EEXIST;
+#endif
+    }
+}
 
 static void print_usage(int /*argc*/, char ** argv) {
     const std::string usage_template = R"(
@@ -97,13 +132,13 @@ struct output_data {
 };
 
 static void save_output_data(const output_data & output, const std::string & model_name, const std::string & output_dir) {
-    std::filesystem::create_directory(output_dir);
-    auto base_path = std::filesystem::path{output_dir} / ("llamacpp-" + model_name + output.type_suffix);
+    debug_fs::create_directory(output_dir);
+    auto base_path = debug_fs::path{output_dir} / ("llamacpp-" + model_name + output.type_suffix);
 
     // Save logits/embeddings to binary file.
     {
-        std::filesystem::path filepath{base_path.string() + ".bin"};
-        std::ofstream file{filepath, std::ios::binary};
+        debug_fs::path filepath{base_path.string() + ".bin"};
+        std::ofstream file{filepath.c_str(), std::ios::binary};
         if (!file) {
             throw std::runtime_error("failed to open binary output file: " + filepath.string());
         }
@@ -113,8 +148,8 @@ static void save_output_data(const output_data & output, const std::string & mod
 
     // Save logits/embeddings to text file.
     {
-        std::filesystem::path filepath{base_path.string() + ".txt"};
-        std::ofstream file{filepath};
+        debug_fs::path filepath{base_path.string() + ".txt"};
+        std::ofstream file{filepath.c_str()};
         if (!file) {
             throw std::runtime_error("failed to open text output file: " + filepath.string());
         }
@@ -126,8 +161,8 @@ static void save_output_data(const output_data & output, const std::string & mod
 
     // Save prompt and tokens to text file.
     {
-        std::filesystem::path filepath{base_path.string() + "-prompt.txt"};
-        std::ofstream file{filepath};
+        debug_fs::path filepath{base_path.string() + "-prompt.txt"};
+        std::ofstream file{filepath.c_str()};
         if (!file) {
             throw std::runtime_error("failed to open prompt output file: " + filepath.string());
         }
@@ -148,8 +183,8 @@ static void save_output_data(const output_data & output, const std::string & mod
 
     // Save token ids to binary file.
     {
-        std::filesystem::path filepath{base_path.string() + "-tokens.bin"};
-        std::ofstream file{filepath, std::ios::binary};
+        debug_fs::path filepath{base_path.string() + "-tokens.bin"};
+        std::ofstream file{filepath.c_str(), std::ios::binary};
         if (!file) {
             throw std::runtime_error("failed to open tokens binary file: " + filepath.string());
         }
@@ -202,7 +237,7 @@ static bool run(llama_context * ctx, const common_params & params) {
 
     if (params.save_logits) {
         output_data output {ctx, model, params};
-        std::filesystem::path model_path{params.model.path};
+        debug_fs::path model_path{params.model.path};
         std::string model_name{model_path.stem().string()};
         save_output_data(output, model_name, params.logits_output_dir);
     }

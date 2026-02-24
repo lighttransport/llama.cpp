@@ -2,9 +2,9 @@
 #include "ggml-backend.h"
 #include "ggml-backend-dl.h"
 #include "ggml-impl.h"
+#include "ggml-fs.h"
 #include <algorithm>
 #include <cstring>
-#include <filesystem>
 #include <memory>
 #include <string>
 #include <type_traits>
@@ -82,7 +82,7 @@
 #include "ggml-zendnn.h"
 #endif
 
-namespace fs = std::filesystem;
+namespace fs = ggml_fs;
 
 static std::string path_str(const fs::path & path) {
     try {

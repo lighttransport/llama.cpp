@@ -6,7 +6,8 @@
 
 #include <fstream>
 #include <sstream>
-#include <filesystem>
+#include "../ggml/src/ggml-fs.h"
+namespace fs = ggml_fs;
 
 static std::string rm_leading_dashes(const std::string & str) {
     size_t pos = 0;
@@ -189,7 +190,7 @@ void common_preset::apply_to_params(common_params & params) const {
 static std::map<std::string, std::map<std::string, std::string>> parse_ini_from_file(const std::string & path) {
     std::map<std::string, std::map<std::string, std::string>> parsed;
 
-    if (!std::filesystem::exists(path)) {
+    if (!fs::exists(path)) {
         throw std::runtime_error("preset file does not exist: " + path);
     }
 
@@ -380,7 +381,7 @@ struct local_model {
 };
 
 common_presets common_preset_context::load_from_models_dir(const std::string & models_dir) const {
-    if (!std::filesystem::exists(models_dir) || !std::filesystem::is_directory(models_dir)) {
+    if (!fs::exists(models_dir) || !fs::is_directory(models_dir)) {
         throw std::runtime_error(string_format("error: '%s' does not exist or is not a directory\n", models_dir.c_str()));
     }
 

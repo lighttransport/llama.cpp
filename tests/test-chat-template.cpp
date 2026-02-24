@@ -4,7 +4,8 @@
 #include <regex>
 #include <iostream>
 #include <fstream>
-#include <filesystem>
+#include "../ggml/src/ggml-fs.h"
+namespace fs = ggml_fs;
 
 #include <nlohmann/json.hpp>
 
@@ -108,10 +109,10 @@ int main(int argc, char ** argv) {
         input_json = json::parse(DEFAULT_JSON);
     }
 
-    std::filesystem::path p(tmpl_path);
-    if (std::filesystem::is_directory(p)) {
+    fs::path p(tmpl_path);
+    if (fs::is_directory(p)) {
         run_multiple(tmpl_path, stop_on_first_fail, input_json, use_common);
-    } else if (std::filesystem::is_regular_file(p)) {
+    } else if (fs::is_regular_file(p)) {
         std::ifstream infile(tmpl_path);
         std::string contents = std::string(
             std::istreambuf_iterator<char>(infile),
@@ -131,7 +132,7 @@ void run_multiple(std::string dir_path, bool stop_on_first_fail, json input, boo
     // list all files in models/templates/ and run each
     size_t test_count = 0;
 
-    for (const auto & entry : std::filesystem::directory_iterator(dir_path)) {
+    for (const auto & entry : fs::directory_iterator(dir_path)) {
         // only process .jinja files
         if (entry.path().extension() == ".jinja" && entry.is_regular_file()) {
             test_count++;

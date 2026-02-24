@@ -15,7 +15,8 @@
 #include <cstdarg>
 #include <cstring>
 #include <ctime>
-#include <filesystem>
+#include "../ggml/src/ggml-fs.h"
+namespace fs = ggml_fs;
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -835,8 +836,8 @@ bool fs_create_directory_with_parents(const std::string & path) {
 }
 
 bool fs_is_directory(const std::string & path) {
-    std::filesystem::path dir(path);
-    return std::filesystem::exists(dir) && std::filesystem::is_directory(dir);
+    fs::path dir(path);
+    return fs::exists(dir) && fs::is_directory(dir);
 }
 
 std::string fs_get_cache_directory() {
@@ -899,37 +900,28 @@ std::vector<common_file_info> fs_list(const std::string & path, bool include_dir
     std::vector<common_file_info> files;
     if (path.empty()) return files;
 
-    std::filesystem::path dir(path);
-    if (!std::filesystem::exists(dir) || !std::filesystem::is_directory(dir)) {
+    fs::path dir(path);
+    if (!fs::exists(dir) || !fs::is_directory(dir)) {
         return files;
     }
 
-    for (const auto & entry : std::filesystem::directory_iterator(dir)) {
-        try {
-            // Only include regular files (skip directories)
-            const auto & p = entry.path();
-            if (std::filesystem::is_regular_file(p)) {
-                common_file_info info;
-                info.path   = p.string();
-                info.name   = p.filename().string();
-                info.is_dir = false;
-                try {
-                    info.size = static_cast<size_t>(std::filesystem::file_size(p));
-                } catch (const std::filesystem::filesystem_error &) {
-                    info.size = 0;
-                }
-                files.push_back(std::move(info));
-            } else if (include_directories && std::filesystem::is_directory(p)) {
-                common_file_info info;
-                info.path   = p.string();
-                info.name   = p.filename().string();
-                info.size   = 0; // Directories have no size
-                info.is_dir = true;
-                files.push_back(std::move(info));
-            }
-        } catch (const std::filesystem::filesystem_error &) {
-            // skip entries we cannot inspect
-            continue;
+    for (const auto & entry : fs::directory_iterator(dir)) {
+        // Only include regular files (skip directories)
+        const auto & p = entry.path();
+        if (fs::is_regular_file(p)) {
+            common_file_info info;
+            info.path   = p.string();
+            info.name   = p.filename().string();
+            info.is_dir = false;
+            info.size = static_cast<size_t>(fs::file_size(p));
+            files.push_back(std::move(info));
+        } else if (include_directories && fs::is_directory(p)) {
+            common_file_info info;
+            info.path   = p.string();
+            info.name   = p.filename().string();
+            info.size   = 0; // Directories have no size
+            info.is_dir = true;
+            files.push_back(std::move(info));
         }
     }
 

@@ -12,7 +12,16 @@
 #include <cmath>
 #include <cctype>
 #include <algorithm>
-#include <filesystem>
+#include <sys/stat.h>
+
+// Check if two paths refer to the same file (replacement for std::filesystem::equivalent)
+static bool paths_equivalent(const std::string & p1, const std::string & p2) {
+    struct stat s1, s2;
+    if (stat(p1.c_str(), &s1) != 0 || stat(p2.c_str(), &s2) != 0) {
+        return false;
+    }
+    return s1.st_dev == s2.st_dev && s1.st_ino == s2.st_ino;
+}
 
 struct quant_option {
     std::string name;
@@ -699,7 +708,7 @@ int main(int argc, char ** argv) {
     }
 
     if (!params.dry_run) {
-        if (std::error_code ec; std::filesystem::equivalent(fname_inp, fname_out, ec)) {
+        if (paths_equivalent(fname_inp, fname_out)) {
             fprintf(stderr, "%s: error: input and output files are the same: '%s'\n", __func__, fname_inp.c_str());
             return 1;
         }
