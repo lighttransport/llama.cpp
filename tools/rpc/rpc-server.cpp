@@ -13,7 +13,6 @@
 #include <algorithm>
 #include <clocale>
 #include <codecvt>
-#include <filesystem>
 #include <regex>
 #include <stdio.h>
 #include <string>

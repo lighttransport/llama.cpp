@@ -88,6 +88,16 @@ public:
         return path(fn.substr(0, pos));
     }
 
+    path parent_path() const {
+        if (path_.empty()) return path();
+        size_t pos = path_.find_last_of("/\\");
+        if (pos == std::string::npos) return path();
+        if (pos == 0) return path("/");
+        return path(path_.substr(0, pos));
+    }
+
+    static constexpr char preferred_separator = PATH_SEP;
+
     path operator/(const path & other) const {
         if (path_.empty()) return other;
         if (other.path_.empty()) return *this;
@@ -257,8 +267,12 @@ public:
     }
 
     const ggml_fs::path & path() const { return path_; }
+    bool exists() const { return is_regular_ || is_directory_; }
+    bool exists(std::error_code & ec) const { ec.clear(); return is_regular_ || is_directory_; }
     bool is_regular_file() const { return is_regular_; }
+    bool is_regular_file(std::error_code & ec) const { ec.clear(); return is_regular_; }
     bool is_directory() const { return is_directory_; }
+    bool is_directory(std::error_code & ec) const { ec.clear(); return is_directory_; }
 
     // Implicit conversion to path (like std::filesystem::directory_entry)
     operator const ggml_fs::path &() const { return path_; }
@@ -280,6 +294,13 @@ public:
 
     // End iterator / default constructor
     directory_iterator() : state_(nullptr) {}
+
+    directory_iterator(const path & p, std::error_code & ec, directory_options /*opts*/ = directory_options::none)
+        : directory_iterator(p) {
+        if (!state_) {
+            ec = std::error_code(errno, std::generic_category());
+        }
+    }
 
     directory_iterator(const path & p, directory_options /*opts*/ = directory_options::none)
         : state_(std::make_shared<state>()) {
