@@ -6,10 +6,12 @@
 #include "server-context.h"
 #include "server-task.h"
 
+#include "../../ggml/src/ggml-fs.h"
+namespace fs = ggml_fs;
+
 #include <array>
 #include <atomic>
 #include <algorithm>
-#include <filesystem>
 #include <fstream>
 #include <thread>
 #include <signal.h>
@@ -236,7 +238,7 @@ static std::vector<std::pair<std::string, size_t>> auto_completion_callback(std:
     if (!cmd.empty() && line.length() >= cmd.length() && cursor_byte_pos >= cmd.length()) {
         const std::string path_prefix  = std::string(line.substr(cmd.length(), cursor_byte_pos - cmd.length()));
         const std::string path_postfix = std::string(line.substr(cursor_byte_pos));
-        auto cur_dir = std::filesystem::current_path();
+        auto cur_dir = fs::current_path();
         std::string cur_dir_str = cur_dir.string();
         std::string expanded_prefix = path_prefix;
 
@@ -251,14 +253,14 @@ static std::vector<std::pair<std::string, size_t>> auto_completion_callback(std:
 #else
         if (std::isalpha(expanded_prefix[0]) && expanded_prefix.find(':') == 1) {
 #endif
-            cur_dir = std::filesystem::path(expanded_prefix).parent_path();
+            cur_dir = fs::path(expanded_prefix).parent_path();
             cur_dir_str = "";
         } else if (!path_prefix.empty()) {
-            cur_dir /= std::filesystem::path(path_prefix).parent_path();
+            cur_dir = cur_dir / fs::path(path_prefix).parent_path();
         }
 
         std::error_code ec;
-        for (const auto & entry : std::filesystem::directory_iterator(cur_dir, ec)) {
+        for (const auto & entry : fs::directory_iterator(cur_dir, ec)) {
             if (ec) {
                 break;
             }
@@ -271,7 +273,7 @@ static std::vector<std::pair<std::string, size_t>> auto_completion_callback(std:
             std::string path_entry = !cur_dir_str.empty() && string_starts_with(path_full, cur_dir_str) ? path_full.substr(cur_dir_str.length() + 1) : path_full;
 
             if (entry.is_directory(ec)) {
-                path_entry.push_back(std::filesystem::path::preferred_separator);
+                path_entry.push_back(fs::path::preferred_separator);
             }
 
             if (expanded_prefix.empty() || string_starts_with(path_entry, expanded_prefix)) {
