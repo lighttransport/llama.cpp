@@ -4816,6 +4816,8 @@ void server_routes::init_routes() {
                 {
                     {"name",  meta->model_name},
                     {"model", meta->model_name},
+                    {"slug",  meta->model_name},
+                    {"display_name", meta->model_name},
                     {"modified_at", ""},
                     {"size", ""},
                     {"digest", ""}, // dummy value, llama.cpp does not support managing model file's hash
@@ -5053,6 +5055,8 @@ void server_routes::init_routes() {
 json server_routes::get_model_info() const {
     return json {
         {"id",       meta->model_name},
+        {"slug",     meta->model_name},
+        {"display_name", meta->model_name},
         {"aliases",  meta->model_aliases},
         {"tags",     meta->model_tags},
         {"object",   "model"},

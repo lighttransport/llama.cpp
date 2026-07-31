@@ -38,6 +38,17 @@ def test_server_models():
     assert res.status_code == 200
     assert len(res.body["data"]) == 1
     assert res.body["data"][0]["id"] == server.model_alias
+    assert res.body["data"][0]["slug"] == res.body["data"][0]["id"]
+    assert res.body["data"][0]["display_name"] == res.body["data"][0]["id"]
+    assert res.body["models"][0]["slug"] == res.body["models"][0]["model"]
+    assert res.body["models"][0]["display_name"] == res.body["models"][0]["model"]
+
+    res_v1 = server.make_request("GET", "/v1/models")
+    assert res_v1.status_code == 200
+    assert res_v1.body["data"][0]["slug"] == res_v1.body["data"][0]["id"]
+    assert res_v1.body["data"][0]["display_name"] == res_v1.body["data"][0]["id"]
+    assert res_v1.body["models"][0]["slug"] == res_v1.body["models"][0]["model"]
+    assert res_v1.body["models"][0]["display_name"] == res_v1.body["models"][0]["model"]
 
 
 def test_server_slots():

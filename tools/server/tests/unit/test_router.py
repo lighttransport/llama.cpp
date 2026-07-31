@@ -23,6 +23,17 @@ def test_router_props():
     assert res.body["build_info"].startswith("b")
 
 
+def test_router_models_include_slugs():
+    global server
+    server.start()
+    res = server.make_request("GET", "/models")
+    assert res.status_code == 200
+    assert res.body["data"]
+    for model in res.body["data"]:
+        assert model["slug"] == model["id"]
+        assert model["display_name"] == model["id"]
+
+
 @pytest.mark.parametrize(
     "model,success",
     [

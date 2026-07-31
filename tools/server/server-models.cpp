@@ -1663,6 +1663,8 @@ void server_models_routes::init_routes() {
 
             json model_info = json {
                 {"id",            meta.name},
+                {"slug",          meta.name},
+                {"display_name",  meta.name},
                 {"aliases",       meta.aliases},
                 {"tags",          meta.tags},
                 {"object",        "model"},    // for OAI-compat
