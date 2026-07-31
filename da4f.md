@@ -293,7 +293,7 @@ DS4F_CONTEXT_PROFILE=192k-agent ./run-ds4f.sh
 
 The 128k-agent and 192k-agent profiles use 16 GPU layers, 5 GiB of free-VRAM reserve, frequent checkpoints, and the chronological agent template. Validate them in order before attempting 256k. Override `DS4F_GPU_LAYERS` downward if the desktop or another GPU client reduces available VRAM.
 
-Prompt caching is enabled with a 4 GiB RAM cap and a persistent slot-save directory at `.cache/ds4f-q3-slots`. The RAM preflight includes this 4 GiB cache allowance in addition to the 16 GiB host reserve.
+Prompt caching is enabled with an 8 GiB RAM cap and idle-slot saves. The persistent slot-save directory is isolated by model and context profile under `.cache/` (override it with `DS4F_SLOT_SAVE_PATH`). The RAM preflight includes this 8 GiB cache allowance in addition to the 16 GiB host reserve. `DS4F_PROMPT_CACHE_RAM_MIB` can lower or raise the cache budget when host-memory headroom changes.
 
 The SWA profiles now retain 16 context checkpoints with a 512-token minimum spacing. This is intended to bound re-prefill during uninterrupted 256k and 409k agent sessions. The unsupported non-prefix `--cache-reuse` mode is disabled; ordinary longest-common-prefix caching remains enabled.
 
@@ -501,17 +501,16 @@ Current compatibility limitations:
 
 ## Claude Code validation
 
-Claude Code can exercise the Anthropic-compatible route against the same local server:
+Claude Code can exercise the Anthropic-compatible route against the same local server. The wrapper performs the health/model preflight, sets the stable attribution-header environment, and can restore a saved slot before launching Claude:
 
 ```bash
-ANTHROPIC_BASE_URL=http://127.0.0.1:8080 \
-ANTHROPIC_API_KEY=local \
-CLAUDE_CODE_ATTRIBUTION_HEADER=0 \
-claude --model ds4f-q3 --permission-mode acceptEdits \
+DS4F_CLAUDE_MODEL=ds4f-q3 \
+DS4F_CLAUDE_RESTORE_CACHE=claude-bootstrap.bin \
+./run-claude-ds4f.sh --permission-mode acceptEdits \
   --print "Make a small C++ edit, compile it with strict warnings, and run its tests."
 ```
 
-Run this only in an isolated workspace. Record the first and repeated request timings, verify the edit/compile/test result independently, and keep the attribution header disabled so it does not mutate the cached prompt prefix.
+Run this only in an isolated workspace. Record the first and repeated request timings, verify the edit/compile/test result independently, and keep the attribution header disabled so it does not mutate the cached prompt prefix. Codex uses the same slot save/restore helper through `run-codex-ds4f.sh`.
 
 At 819,200 context, `UD-IQ3_S` is too close to the safe host-memory limit, and `UD-Q3_K_M/XL` is not a safe target on 128 GiB RAM plus 16 GiB VRAM.
 

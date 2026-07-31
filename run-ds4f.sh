@@ -97,8 +97,9 @@ HOST_RESERVE_MIB=16384
 MAX_SWAP_USED_MIB=8192
 CACHE_TYPE_K="q8_0"
 CACHE_TYPE_V="q8_0"
-PROMPT_CACHE_RAM_MIB=4096
+PROMPT_CACHE_RAM_MIB="${DS4F_PROMPT_CACHE_RAM_MIB:-8192}"
 CACHE_REUSE_TOKENS=0
+CACHE_IDLE_ARGS=(--cache-idle-slots)
 LOAD_MODE="none"
 SERVER_BIN="${DS4F_SERVER_BIN:-./build-cuda-sm120-znver1/bin/llama-server}"
 FIT_PARAMS_BIN="${DS4F_FIT_PARAMS_BIN:-./build-cuda-sm120-znver1/bin/llama-fit-params}"
@@ -109,7 +110,7 @@ WATCHDOG_LOW_POLLS="${DS4F_RUNTIME_LOW_POLLS:-3}"
 WATCHDOG_GRACE_SECONDS="${DS4F_RUNTIME_GRACE_SECONDS:-15}"
 WATCHDOG_STARTUP_GRACE_SECONDS="${DS4F_RUNTIME_STARTUP_GRACE_SECONDS:-300}"
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-SLOT_SAVE_PATH="${DS4F_SLOT_SAVE_PATH:-$SCRIPT_DIR/.cache/ds4f-q3-slots}"
+SLOT_SAVE_PATH="${DS4F_SLOT_SAVE_PATH:-$SCRIPT_DIR/.cache/${MODEL_ALIAS}-${CONTEXT_PROFILE}-slots}"
 CHAT_TEMPLATE_ARGS=()
 if (( AGENT_TEMPLATE == 1 )); then
     CHAT_TEMPLATE_ARGS+=(--chat-template-file "$SCRIPT_DIR/ds4f-agent-template.jinja")
@@ -146,6 +147,7 @@ done
 [[ "$WATCHDOG_LOW_POLLS" =~ ^[1-9][0-9]*$ ]] || preflight_fail "DS4F_RUNTIME_LOW_POLLS must be a positive integer"
 [[ "$WATCHDOG_GRACE_SECONDS" =~ ^[1-9][0-9]*$ ]] || preflight_fail "DS4F_RUNTIME_GRACE_SECONDS must be a positive integer"
 [[ "$WATCHDOG_STARTUP_GRACE_SECONDS" =~ ^[0-9]+$ ]] || preflight_fail "DS4F_RUNTIME_STARTUP_GRACE_SECONDS must be a non-negative integer"
+[[ "$PROMPT_CACHE_RAM_MIB" =~ ^[1-9][0-9]*$ ]] || preflight_fail "DS4F_PROMPT_CACHE_RAM_MIB must be a positive integer"
 mkdir -p -- "$SLOT_SAVE_PATH" || preflight_fail "cannot create slot cache directory: $SLOT_SAVE_PATH"
 [[ -w "$SLOT_SAVE_PATH" ]] || preflight_fail "slot cache directory is not writable: $SLOT_SAVE_PATH"
 
@@ -298,6 +300,7 @@ trap cleanup EXIT
     --cache-prompt \
     --cache-ram "$PROMPT_CACHE_RAM_MIB" \
     --cache-reuse "$CACHE_REUSE_TOKENS" \
+    "${CACHE_IDLE_ARGS[@]}" \
     --slot-save-path "$SLOT_SAVE_PATH" \
     -np 1 \
     -c "$CONTEXT_SIZE" \
