@@ -96,4 +96,31 @@ grep -Fxq -- 'http://127.0.0.1:8080' "$TMP/claude-env"
 grep -Fxq -- 'local' "$TMP/claude-env"
 grep -Fxq -- '0' "$TMP/claude-env"
 
+cat > "$TMP/exiting-server" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$@" > "${DS4F_TEST_LAGUNA_ARGS:?}"
+exit 0
+EOF
+chmod +x "$TMP/exiting-server"
+
+DS4F_MODEL="$TMP/model.gguf" \
+DS4F_MODEL_QUANT=laguna-iq3 \
+DS4F_SERVER_BIN="$TMP/exiting-server" \
+DS4F_FIT_PARAMS_BIN="$TMP/fit-params" \
+DS4F_NVIDIA_SMI_BIN="$TMP/nvidia-smi" \
+DS4F_TEST_SMI_STATE="$TMP/laguna-smi-state" \
+DS4F_TEST_LAGUNA_ARGS="$TMP/laguna-args" \
+DS4F_SLOT_SAVE_PATH="$TMP/laguna-slots" \
+DS4F_CONTEXT_PROFILE=32k-agent \
+DS4F_RUNTIME_WATCHDOG=0 \
+DS4F_RUNTIME_STARTUP_GRACE_SECONDS=0 \
+"$ROOT/run-ds4f.sh" > "$TMP/laguna.log" 2>&1
+
+grep -Fq 'Context profile: 32k-agent' "$TMP/laguna.log"
+grep -Fq 'Server will be available' "$TMP/laguna.log"
+if grep -Fxq -- '--chat-template-file' "$TMP/laguna-args"; then
+    echo "Laguna unexpectedly used the DeepSeek agent template" >&2
+    exit 1
+fi
+
 echo "DS4F launcher and wrapper checks passed"

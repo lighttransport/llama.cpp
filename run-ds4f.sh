@@ -5,6 +5,8 @@ set -u
 #MODEL="/mnt/disk01/models/gemma4/31b-qat/gemma-4-31B_q4_0-it.gguf"
 #MODEL="/mnt/disk01/models/gemma4/12b/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf"
 MODEL_QUANT="${DS4F_MODEL_QUANT:-q3}"
+MODEL_FAMILY="ds4f"
+MODEL_ALIAS_DEFAULT="ds4f-$MODEL_QUANT"
 if [[ -n "${DS4F_MODEL:-}" ]]; then
     MODEL="$DS4F_MODEL"
 else
@@ -15,11 +17,25 @@ else
         q3)
             MODEL="/mnt/disk1/models/ds4f/DeepSeek-V4-Flash-UD-IQ3_XXS-00001-of-00004.gguf"
             ;;
+        laguna-iq3)
+            MODEL="/mnt/disk1/models/laguna-s21/Laguna-S-2.1-UD-IQ3_S.gguf"
+            MODEL_FAMILY="laguna"
+            MODEL_ALIAS_DEFAULT="laguna-iq3"
+            ;;
+        laguna-q5)
+            MODEL="/mnt/disk1/models/laguna-s21/Laguna-S-2.1-UD-Q5_K_S-00001-of-00003.gguf"
+            MODEL_FAMILY="laguna"
+            MODEL_ALIAS_DEFAULT="laguna-q5"
+            ;;
         *)
-            echo "Unknown DS4F_MODEL_QUANT '$MODEL_QUANT'; use q2 or q3" >&2
+            echo "Unknown DS4F_MODEL_QUANT '$MODEL_QUANT'; use q2, q3, laguna-iq3, or laguna-q5" >&2
             exit 1
             ;;
     esac
+fi
+if [[ "$MODEL_QUANT" == laguna-* ]]; then
+    MODEL_FAMILY="laguna"
+    MODEL_ALIAS_DEFAULT="$MODEL_QUANT"
 fi
 #MMMODEL="/mnt/disk01/models/gemma4/12b/mmproj-BF16.gguf"
 #MODEL="/mnt/disk01/models/qwen36/27b/Qwen3.6-27B-UD-IQ2_M.gguf"
@@ -28,7 +44,7 @@ fi
 HOST="${DS4F_HOST:-127.0.0.1}"
 PORT="${DS4F_PORT:-8080}"
 DEVICE="${DS4F_DEVICE:-CUDA0}"
-MODEL_ALIAS="${DS4F_MODEL_ALIAS:-ds4f-$MODEL_QUANT}"
+MODEL_ALIAS="${DS4F_MODEL_ALIAS:-$MODEL_ALIAS_DEFAULT}"
 CONTEXT_PROFILE="${DS4F_CONTEXT_PROFILE:-32k-agent}"
 SWA_FULL=0
 AGENT_TEMPLATE=0
@@ -78,6 +94,9 @@ case "$CONTEXT_PROFILE" in
         exit 1
         ;;
 esac
+if [[ "$MODEL_FAMILY" == laguna ]]; then
+    AGENT_TEMPLATE=0
+fi
 if [[ -n "${DS4F_GPU_LAYERS:-}" ]]; then
     [[ "$DS4F_GPU_LAYERS" =~ ^[0-9]+$|^all$ ]] || {
         echo "Invalid DS4F_GPU_LAYERS '$DS4F_GPU_LAYERS'; use a non-negative integer or all" >&2

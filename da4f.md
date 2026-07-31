@@ -260,6 +260,17 @@ DS4F_MODEL_QUANT=q2 DS4F_CONTEXT_PROFILE=32k-agent DS4F_GPU_LAYERS=16 ./run-ds4f
 
 `DS4F_GPU_LAYERS` is a validated numeric override for reducing VRAM use while retaining the selected context profile.
 
+## Laguna-S 2.1 variants
+
+The launcher also supports the local Laguna-S 2.1 GGUFs:
+
+```bash
+DS4F_MODEL_QUANT=laguna-iq3 DS4F_CONTEXT_PROFILE=32k-agent ./run-ds4f.sh
+DS4F_MODEL_QUANT=laguna-q5  DS4F_CONTEXT_PROFILE=32k-agent ./run-ds4f.sh
+```
+
+The IQ3 model is a single 46 GiB file; Q5 uses three shards. Their stable aliases are `laguna-iq3` and `laguna-q5`. Laguna uses its embedded model chat template, so the launcher does not apply `ds4f-agent-template.jinja` to these variants. The initial IQ3 estimate at 32k and 16 GPU layers is about 45 GiB host and 1.9 GiB CUDA before launcher reserves; validate IQ3 before using the Q5 variant.
+
 The 256k profile remains available:
 
 ```bash
