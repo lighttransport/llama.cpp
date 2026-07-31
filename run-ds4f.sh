@@ -47,13 +47,25 @@ case "$CONTEXT_PROFILE" in
         ;;
     64k-agent)
         CONTEXT_SIZE=65536
-        N_GPU_LAYERS=36
+        N_GPU_LAYERS=16
+        FIT_TARGET=5120
+        AGENT_TEMPLATE=1
+        ;;
+    128k-agent)
+        CONTEXT_SIZE=131072
+        N_GPU_LAYERS=16
+        FIT_TARGET=5120
+        AGENT_TEMPLATE=1
+        ;;
+    192k-agent)
+        CONTEXT_SIZE=196608
+        N_GPU_LAYERS=16
         FIT_TARGET=5120
         AGENT_TEMPLATE=1
         ;;
     256k)
         CONTEXT_SIZE=262144
-        N_GPU_LAYERS=40
+        N_GPU_LAYERS=16
         FIT_TARGET=5120
         ;;
     409k)
@@ -62,7 +74,7 @@ case "$CONTEXT_PROFILE" in
         FIT_TARGET=4608
         ;;
     *)
-        echo "Unknown DS4F_CONTEXT_PROFILE '$CONTEXT_PROFILE'; use 16k-agent, 32k-agent, 64k-agent, 256k, or 409k" >&2
+        echo "Unknown DS4F_CONTEXT_PROFILE '$CONTEXT_PROFILE'; use 16k-agent, 32k-agent, 64k-agent, 128k-agent, 192k-agent, 256k, or 409k" >&2
         exit 1
         ;;
 esac

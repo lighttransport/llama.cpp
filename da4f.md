@@ -266,7 +266,7 @@ The 256k profile remains available:
 DS4F_CONTEXT_PROFILE=256k ./run-ds4f.sh
 ```
 
-This sets a 262,144-token context, 40 GPU layers, and a 5 GiB VRAM reserve. The estimated GPU allocation is 8,162 MiB. The reduced offload accommodates a desktop using roughly 2 GiB VRAM while retaining more than 5 GiB free VRAM after model placement.
+This sets a 262,144-token context, 16 GPU layers, and a 5 GiB VRAM reserve. The conservative offload leaves room for the desktop and the long-context KV cache.
 
 The validated 409k profile remains available as a secondary option:
 
@@ -282,7 +282,16 @@ A cache-stable coding-agent profile is available:
 DS4F_CONTEXT_PROFILE=64k-agent ./run-ds4f.sh
 ```
 
-This profile uses a 65,536-token context, 36 GPU layers, frequent context checkpoints, and `ds4f-agent-template.jinja`. The measured fit estimate is 6,842 MiB CUDA and 92,788 MiB host memory before the existing reserves. The template preserves chronological developer messages so a Codex post-tool update is appended instead of being moved into the initial system prompt. Use this profile when 32k is too small but 256k is unnecessary.
+This profile uses a 65,536-token context, 16 GPU layers, frequent context checkpoints, and `ds4f-agent-template.jinja`. The conservative offload preserves VRAM headroom for the long-context KV cache. Use this profile when 32k is too small but 256k is unnecessary.
+
+Intermediate profiles are available for staged compaction validation:
+
+```bash
+DS4F_CONTEXT_PROFILE=128k-agent ./run-ds4f.sh
+DS4F_CONTEXT_PROFILE=192k-agent ./run-ds4f.sh
+```
+
+The 128k-agent and 192k-agent profiles use 16 GPU layers, 5 GiB of free-VRAM reserve, frequent checkpoints, and the chronological agent template. Validate them in order before attempting 256k. Override `DS4F_GPU_LAYERS` downward if the desktop or another GPU client reduces available VRAM.
 
 Prompt caching is enabled with a 4 GiB RAM cap and a persistent slot-save directory at `.cache/ds4f-q3-slots`. The RAM preflight includes this 4 GiB cache allowance in addition to the 16 GiB host reserve.
 
