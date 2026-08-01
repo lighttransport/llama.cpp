@@ -11,6 +11,8 @@ COMPACT_LIMIT="${DS4F_CODEX_COMPACT_LIMIT:-$((CONTEXT_WINDOW - 8192))}"
 RESTORE_CACHE="${DS4F_CODEX_RESTORE_CACHE:-}"
 SKIP_PREFLIGHT="${DS4F_CODEX_SKIP_PREFLIGHT:-0}"
 CODEX_WORKDIR="${DS4F_CODEX_WORKDIR:-}"
+PREFLIGHT_TIMEOUT="${DS4F_CODEX_PREFLIGHT_TIMEOUT:-900}"
+PREFLIGHT_INTERVAL="${DS4F_CODEX_PREFLIGHT_INTERVAL:-5}"
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 
 command -v "$CODEX_BIN" >/dev/null 2>&1 || {
@@ -37,6 +39,10 @@ command -v jq >/dev/null 2>&1 || {
     echo "DS4F_CODEX_SKIP_PREFLIGHT must be 0 or 1" >&2
     exit 1
 }
+[[ "$PREFLIGHT_TIMEOUT" =~ ^[1-9][0-9]*$ && "$PREFLIGHT_INTERVAL" =~ ^[1-9][0-9]*$ ]] || {
+    echo "DS4F_CODEX_PREFLIGHT_TIMEOUT and DS4F_CODEX_PREFLIGHT_INTERVAL must be positive integers" >&2
+    exit 1
+}
 
 API_ROOT="${BASE_URL%/}"
 [[ "$API_ROOT" == */v1 ]] || {
@@ -46,27 +52,27 @@ API_ROOT="${BASE_URL%/}"
 SERVER_URL="${API_ROOT%/v1}"
 
 if (( SKIP_PREFLIGHT == 0 )); then
-    HEALTH_JSON=$(curl -fsS --connect-timeout 3 --max-time 10 "$SERVER_URL/health") || {
-        echo "DS4F server health check failed: $SERVER_URL/health" >&2
+    deadline=$((SECONDS + PREFLIGHT_TIMEOUT))
+    ready=0
+    while (( SECONDS < deadline )); do
+        HEALTH_JSON=$(curl -fsS --connect-timeout 3 --max-time 10 "$SERVER_URL/health" 2>/dev/null || true)
+        if jq -e '.status == "ok"' >/dev/null <<< "$HEALTH_JSON"; then
+            MODELS_JSON=$(curl -fsS --connect-timeout 3 --max-time 10 "$API_ROOT/models" 2>/dev/null || true)
+            if SERVER_CONTEXT=$(jq -er --arg model "$MODEL" '.data[] | select(.id == $model) | .meta.n_ctx' <<< "$MODELS_JSON" 2>/dev/null); then
+                [[ "$SERVER_CONTEXT" == "$CONTEXT_WINDOW" ]] || {
+                    echo "Codex context $CONTEXT_WINDOW does not match server context $SERVER_CONTEXT" >&2
+                    exit 1
+                }
+                ready=1
+                break
+            fi
+        fi
+        sleep "$PREFLIGHT_INTERVAL"
+    done
+    if (( ready == 0 )); then
+        echo "Timed out waiting ${PREFLIGHT_TIMEOUT}s for DS4F model '$MODEL' at $SERVER_URL" >&2
         exit 1
-    }
-    jq -e '.status == "ok"' >/dev/null <<< "$HEALTH_JSON" || {
-        echo "DS4F server is not ready: $HEALTH_JSON" >&2
-        exit 1
-    }
-
-    MODELS_JSON=$(curl -fsS --connect-timeout 3 --max-time 10 "$API_ROOT/models") || {
-        echo "Unable to query DS4F model metadata: $API_ROOT/models" >&2
-        exit 1
-    }
-    SERVER_CONTEXT=$(jq -er --arg model "$MODEL" '.data[] | select(.id == $model) | .meta.n_ctx' <<< "$MODELS_JSON") || {
-        echo "DS4F model alias '$MODEL' is not loaded" >&2
-        exit 1
-    }
-    [[ "$SERVER_CONTEXT" == "$CONTEXT_WINDOW" ]] || {
-        echo "Codex context $CONTEXT_WINDOW does not match server context $SERVER_CONTEXT" >&2
-        exit 1
-    }
+    fi
 fi
 
 if [[ -n "$RESTORE_CACHE" ]]; then

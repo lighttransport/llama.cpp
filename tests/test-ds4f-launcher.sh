@@ -75,6 +75,11 @@ DS4F_CODEX_WORKDIR="$TMP" \
 grep -Fq 'model_context_window=16384' "$TMP/codex-args"
 grep -Fq 'model_auto_compact_token_limit=12288' "$TMP/codex-args"
 grep -Fq 'model_auto_compact_token_limit_scope="total"' "$TMP/codex-args"
+if DS4F_CODEX_SKIP_PREFLIGHT=1 DS4F_CODEX_PREFLIGHT_TIMEOUT=0 CODEX_BIN="$TMP/codex" "$ROOT/run-codex-ds4f.sh" > "$TMP/codex-invalid.log" 2>&1; then
+    echo "Codex accepted an invalid preflight timeout" >&2
+    exit 1
+fi
+grep -Fq 'must be positive integers' "$TMP/codex-invalid.log"
 
 cat > "$TMP/claude" <<'EOF'
 #!/bin/bash
@@ -95,6 +100,11 @@ grep -Fxq -- 'ds4f-q2' "$TMP/claude-args"
 grep -Fxq -- 'http://127.0.0.1:8080' "$TMP/claude-env"
 grep -Fxq -- 'local' "$TMP/claude-env"
 grep -Fxq -- '0' "$TMP/claude-env"
+if DS4F_CLAUDE_SKIP_PREFLIGHT=1 DS4F_CLAUDE_PREFLIGHT_INTERVAL=0 CLAUDE_BIN="$TMP/claude" "$ROOT/run-claude-ds4f.sh" > "$TMP/claude-invalid.log" 2>&1; then
+    echo "Claude accepted an invalid preflight interval" >&2
+    exit 1
+fi
+grep -Fq 'must be positive integers' "$TMP/claude-invalid.log"
 
 cat > "$TMP/exiting-server" <<'EOF'
 #!/bin/bash

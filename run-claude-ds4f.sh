@@ -8,6 +8,8 @@ SERVER_URL="${DS4F_CLAUDE_BASE_URL:-http://127.0.0.1:8080}"
 RESTORE_CACHE="${DS4F_CLAUDE_RESTORE_CACHE:-}"
 SKIP_PREFLIGHT="${DS4F_CLAUDE_SKIP_PREFLIGHT:-0}"
 CLAUDE_WORKDIR="${DS4F_CLAUDE_WORKDIR:-}"
+PREFLIGHT_TIMEOUT="${DS4F_CLAUDE_PREFLIGHT_TIMEOUT:-900}"
+PREFLIGHT_INTERVAL="${DS4F_CLAUDE_PREFLIGHT_INTERVAL:-5}"
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 
 command -v "$CLAUDE_BIN" >/dev/null 2>&1 || {
@@ -26,24 +28,29 @@ command -v jq >/dev/null 2>&1 || {
     echo "DS4F_CLAUDE_SKIP_PREFLIGHT must be 0 or 1" >&2
     exit 1
 }
+[[ "$PREFLIGHT_TIMEOUT" =~ ^[1-9][0-9]*$ && "$PREFLIGHT_INTERVAL" =~ ^[1-9][0-9]*$ ]] || {
+    echo "DS4F_CLAUDE_PREFLIGHT_TIMEOUT and DS4F_CLAUDE_PREFLIGHT_INTERVAL must be positive integers" >&2
+    exit 1
+}
 
 if (( SKIP_PREFLIGHT == 0 )); then
-    HEALTH_JSON=$(curl -fsS --connect-timeout 3 --max-time 10 "$SERVER_URL/health") || {
-        echo "DS4F server health check failed: $SERVER_URL/health" >&2
+    deadline=$((SECONDS + PREFLIGHT_TIMEOUT))
+    ready=0
+    while (( SECONDS < deadline )); do
+        HEALTH_JSON=$(curl -fsS --connect-timeout 3 --max-time 10 "$SERVER_URL/health" 2>/dev/null || true)
+        if jq -e '.status == "ok"' >/dev/null <<< "$HEALTH_JSON"; then
+            MODELS_JSON=$(curl -fsS --connect-timeout 3 --max-time 10 "$SERVER_URL/v1/models" 2>/dev/null || true)
+            if jq -e --arg model "$MODEL" '.data[] | select(.id == $model)' >/dev/null <<< "$MODELS_JSON"; then
+                ready=1
+                break
+            fi
+        fi
+        sleep "$PREFLIGHT_INTERVAL"
+    done
+    if (( ready == 0 )); then
+        echo "Timed out waiting ${PREFLIGHT_TIMEOUT}s for DS4F model '$MODEL' at $SERVER_URL" >&2
         exit 1
-    }
-    jq -e '.status == "ok"' >/dev/null <<< "$HEALTH_JSON" || {
-        echo "DS4F server is not ready: $HEALTH_JSON" >&2
-        exit 1
-    }
-    MODELS_JSON=$(curl -fsS --connect-timeout 3 --max-time 10 "$SERVER_URL/v1/models") || {
-        echo "Unable to query DS4F model metadata: $SERVER_URL/v1/models" >&2
-        exit 1
-    }
-    jq -e --arg model "$MODEL" '.data[] | select(.id == $model)' >/dev/null <<< "$MODELS_JSON" || {
-        echo "DS4F model alias '$MODEL' is not loaded" >&2
-        exit 1
-    }
+    fi
 fi
 
 if [[ -n "$RESTORE_CACHE" ]]; then

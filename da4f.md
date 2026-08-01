@@ -503,6 +503,8 @@ For the fastest cached startup, keep the system instructions, tool definitions, 
 
 The launcher listens on `127.0.0.1` with broad CORS and no API key. Set `DS4F_HOST=0.0.0.0` only for an intentionally isolated network and never expose port 8080 to an untrusted network.
 
+The Codex and Claude wrappers retry the health/model preflight for up to 900 seconds by default. This covers slow multi-shard Q5 startup without weakening the server's VRAM watchdog. Set `DS4F_CODEX_PREFLIGHT_TIMEOUT` or `DS4F_CLAUDE_PREFLIGHT_TIMEOUT` (and the matching `*_PREFLIGHT_INTERVAL`) for a different handoff window.
+
 Current compatibility limitations:
 
 - Optional app and multi-agent integrations use the Responses `namespace` type and are skipped by the current llama.cpp adapter. Core shell-based agent operation uses ordinary `function` tools and works.
