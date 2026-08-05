@@ -6507,6 +6507,24 @@ static void test_developer_role_to_system_workaround() {
         }
         LOG_ERR("Test 1 passed: developer role changed to system\n");
     }
+
+    {
+        const std::string preserve_template = mock_template + "{# llama.cpp:preserve-developer-role #}";
+        auto preserve_tmpls = common_chat_templates_ptr(common_chat_templates_init(/* model= */ nullptr, preserve_template));
+
+        common_chat_templates_inputs inputs;
+        common_chat_msg developer_msg;
+        developer_msg.role = "developer";
+        developer_msg.content = "Keep this message in place.";
+        inputs.messages = { developer_msg };
+        inputs.add_generation_prompt = false;
+
+        auto params = common_chat_templates_apply(preserve_tmpls.get(), inputs);
+        if (params.prompt.find("<|developer|>Keep this message in place.<|end|>") == std::string::npos) {
+            throw std::runtime_error("Test failed: developer role was not preserved");
+        }
+        LOG_ERR("Test 2 passed: developer role preserved by template marker\n");
+    }
 }
 
 // Verify reasoning-trace retention rules in the DeepSeek-V4 template:

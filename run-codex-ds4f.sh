@@ -9,11 +9,30 @@ BASE_URL="${DS4F_CODEX_BASE_URL:-http://127.0.0.1:8080/v1}"
 CONTEXT_WINDOW="${DS4F_CODEX_CONTEXT_WINDOW:-32768}"
 COMPACT_LIMIT="${DS4F_CODEX_COMPACT_LIMIT:-$((CONTEXT_WINDOW - 8192))}"
 RESTORE_CACHE="${DS4F_CODEX_RESTORE_CACHE:-}"
+AUTO_CACHE="${DS4F_CODEX_AUTO_CACHE:-0}"
+SLOT_CACHE_PATH="${DS4F_SLOT_CACHE_PATH:-}"
+SLOT_CACHE_MAX_BYTES="${DS4F_SLOT_CACHE_MAX_BYTES:-8589934592}"
+SLOT_CACHE_MAX_ENTRIES="${DS4F_SLOT_CACHE_MAX_ENTRIES:-16}"
+SLOT_CACHE_HELPER="${DS4F_SLOT_CACHE_HELPER:-}"
 SKIP_PREFLIGHT="${DS4F_CODEX_SKIP_PREFLIGHT:-0}"
 CODEX_WORKDIR="${DS4F_CODEX_WORKDIR:-}"
 PREFLIGHT_TIMEOUT="${DS4F_CODEX_PREFLIGHT_TIMEOUT:-900}"
 PREFLIGHT_INTERVAL="${DS4F_CODEX_PREFLIGHT_INTERVAL:-5}"
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+if [[ -z "$SLOT_CACHE_PATH" ]]; then
+    case "$CONTEXT_WINDOW" in
+        16384) CACHE_PROFILE="16k-agent" ;;
+        32768) CACHE_PROFILE="32k-agent" ;;
+        65536) CACHE_PROFILE="64k-agent" ;;
+        131072) CACHE_PROFILE="128k-agent" ;;
+        196608) CACHE_PROFILE="192k-agent" ;;
+        262144) CACHE_PROFILE="256k" ;;
+        409600) CACHE_PROFILE="409k" ;;
+        *) CACHE_PROFILE="${CONTEXT_WINDOW}" ;;
+    esac
+    SLOT_CACHE_PATH="$SCRIPT_DIR/.cache/${MODEL}-${CACHE_PROFILE}-slots"
+fi
+SLOT_CACHE_HELPER="${SLOT_CACHE_HELPER:-$SCRIPT_DIR/ds4f-system-cache.sh}"
 
 command -v "$CODEX_BIN" >/dev/null 2>&1 || {
     echo "Codex executable not found: $CODEX_BIN" >&2
@@ -39,6 +58,20 @@ command -v jq >/dev/null 2>&1 || {
     echo "DS4F_CODEX_SKIP_PREFLIGHT must be 0 or 1" >&2
     exit 1
 }
+[[ "$AUTO_CACHE" == 0 || "$AUTO_CACHE" == 1 ]] || {
+    echo "DS4F_CODEX_AUTO_CACHE must be 0 or 1" >&2
+    exit 1
+}
+[[ "$SLOT_CACHE_MAX_BYTES" =~ ^[0-9]+$ && "$SLOT_CACHE_MAX_ENTRIES" =~ ^[0-9]+$ ]] || {
+    echo "DS4F_SLOT_CACHE_MAX_BYTES and DS4F_SLOT_CACHE_MAX_ENTRIES must be non-negative integers" >&2
+    exit 1
+}
+if (( AUTO_CACHE )); then
+    [[ -x "$SLOT_CACHE_HELPER" ]] || {
+        echo "DS4F slot cache helper is not executable: $SLOT_CACHE_HELPER" >&2
+        exit 1
+    }
+fi
 [[ "$PREFLIGHT_TIMEOUT" =~ ^[1-9][0-9]*$ && "$PREFLIGHT_INTERVAL" =~ ^[1-9][0-9]*$ ]] || {
     echo "DS4F_CODEX_PREFLIGHT_TIMEOUT and DS4F_CODEX_PREFLIGHT_INTERVAL must be positive integers" >&2
     exit 1
@@ -77,6 +110,14 @@ fi
 
 if [[ -n "$RESTORE_CACHE" ]]; then
     DS4F_SERVER_URL="$SERVER_URL" "$SCRIPT_DIR/ds4f-system-cache.sh" restore "$RESTORE_CACHE"
+elif (( AUTO_CACHE )); then
+    DS4F_SERVER_URL="$SERVER_URL" \
+    DS4F_SLOT_CACHE_PATH="$SLOT_CACHE_PATH" \
+    DS4F_SLOT_CACHE_MAX_BYTES="$SLOT_CACHE_MAX_BYTES" \
+    DS4F_SLOT_CACHE_MAX_ENTRIES="$SLOT_CACHE_MAX_ENTRIES" \
+    "$SLOT_CACHE_HELPER" auto-restore || {
+        echo "Warning: automatic Codex cache restore failed; continuing without it" >&2
+    }
 fi
 
 if [[ -n "$CODEX_WORKDIR" ]]; then
@@ -87,7 +128,8 @@ if [[ -n "$CODEX_WORKDIR" ]]; then
     cd -- "$CODEX_WORKDIR"
 fi
 
-exec "$CODEX_BIN" \
+set +e
+"$CODEX_BIN" \
     -m "$MODEL" \
     -c "model_provider=\"$PROVIDER\"" \
     -c "model_context_window=$CONTEXT_WINDOW" \
@@ -102,3 +144,17 @@ exec "$CODEX_BIN" \
     -c "model_providers.$PROVIDER.stream_idle_timeout_ms=3600000" \
     -c 'web_search="disabled"' \
     "$@"
+CODEX_STATUS=$?
+set -e
+
+if (( AUTO_CACHE )); then
+    DS4F_SERVER_URL="$SERVER_URL" \
+    DS4F_SLOT_CACHE_PATH="$SLOT_CACHE_PATH" \
+    DS4F_SLOT_CACHE_MAX_BYTES="$SLOT_CACHE_MAX_BYTES" \
+    DS4F_SLOT_CACHE_MAX_ENTRIES="$SLOT_CACHE_MAX_ENTRIES" \
+    "$SLOT_CACHE_HELPER" auto-save || {
+        echo "Warning: automatic Codex cache save failed" >&2
+    }
+fi
+
+exit "$CODEX_STATUS"

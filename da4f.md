@@ -17,6 +17,134 @@ This document records measurements and failure modes observed while running the 
 
 The launcher is `run-ds4f.sh`. It is currently an untracked local file.
 
+## 2026-08-03 speed retest
+
+The full 0731 MXFP4 model was retained at:
+
+```text
+/mnt/disk2/models/ds4f-0731-gguf/
+```
+
+A Q3_K_M re-quantization was created at:
+
+```text
+/mnt/disk2/models/ds4f-0731-q3-k-m/
+```
+
+It contains 18 shards totaling about 127 GiB. The conversion used
+`llama-quantize --allow-requantize --keep-split`; its estimated size is
+129,045 MiB and 3.81 BPW.
+
+The speed launcher is `run-ds4f-speed.sh`. It defaults to the combined
+CUDA/ROCm build, RX 9070 XT only, 4K context, Q8 K/V, Flash Attention, and a
+1 GiB VRAM reserve. The best measured configuration was:
+
+```bash
+DS4F_MODEL_QUANT=q3-k-m \
+DS4F_N_CPU_MOE=40 \
+DS4F_THREADS=12 \
+./run-ds4f-speed.sh
+```
+
+Measured decode throughput with `llama-bench`, 16 prompt tokens and 256
+generated tokens:
+
+| Model and placement | Threads | Decode |
+| --- | ---: | ---: |
+| Full MXFP4, all MoE on CPU | 12 | 7.33 tok/s |
+| Q3_K_M, first 40 MoE layers on CPU | 12 | 8.57 tok/s |
+| Q3_K_M, first 40 MoE layers on CPU | 16 | 8.33 tok/s |
+| Q3_K_M, first 40 MoE layers on CPU | 24 | 8.31 tok/s |
+| Existing IQ3_XXS, first 40 MoE layers on CPU | 24 | 7.88 tok/s |
+
+The 10 tok/s target was not reached within the allowed Q3/IQ3 quality budget.
+Q3_K_M is the retained speed candidate; IQ3_XXS is slower on this
+Threadripper 1950X/9070 XT configuration. Reaching 10 tok/s would require a
+more aggressive quantization or a separate speculative-decoding strategy.
+
+## Further optimization opportunities
+
+The following experiments are ordered from the lowest-risk changes to the
+largest quality or implementation trade-offs. None has been adopted as the
+default profile yet.
+
+### 1. Tune the Q3 runtime envelope
+
+- Benchmark `--batch-size` and `--ubatch-size` pairs such as `256/64`,
+  `512/128`, and `1024/256`. Decode was best at 12 CPU threads, but prompt
+  throughput may prefer a different batch setting.
+- Test `--repack` versus `--no-repack` for the Q3 model. Repacking can help
+  selected CPU tensor types but adds startup work and has previously exposed
+  instability on CPU-only paths.
+- Test `--no-op-offload` only as a controlled comparison. It may reduce
+  synchronization for CPU-resident expert work, but normally lowers GPU
+  utilization.
+- Keep `--fit-target` near 1 GiB for the display-free RX 9070 XT. Lowering it
+  further may gain one more expert tensor but leaves too little recovery room
+  for allocator overhead.
+
+### 2. Use finer-grained expert placement
+
+`--n-cpu-moe` places experts at layer granularity. The Q3 model has 43 blocks,
+and the largest safe layer placement is currently `n_cpu_moe=40`. A targeted
+`--override-tensor` experiment could place only selected expert matrices from
+the next layer on the GPU, filling otherwise unused VRAM more efficiently.
+This must be tested one tensor family at a time; the earlier single-GPU-expert
+experiment produced corrupt output and a segfault, so correctness and clean
+shutdown are mandatory acceptance gates.
+
+### 3. Improve CPU-side expert throughput
+
+The active MoE weights still spend most of each decode step on the
+Threadripper 1950X. Useful low-level experiments are:
+
+- Build the CPU backend with Zen1/native tuning and compare it with the current
+  AVX2/Haswell-dispatched build.
+- Benchmark explicit CPU affinity masks for 8, 12, and 16 physical cores;
+  avoid assuming SMT threads improve memory-bound expert evaluation.
+- Compare `--numa distribute` and the default single-NUMA behavior, although
+  this machine reports one NUMA node and a large gain is unlikely.
+- Measure memory bandwidth and page-fault behavior during decode. Explicit
+  hugetlb pages are unlikely to help the file-backed GGUF path; transparent
+  hugepages or `mlock` should only be retained if a controlled benchmark shows
+  a repeatable gain.
+
+### 4. Selective mixed quantization
+
+The current Q3_K_M conversion requantizes the already-MXFP4 experts and also
+reduces many attention and embedding tensors. A quality-oriented mixed model
+could preserve attention projections, token embeddings, and the output tensor
+at Q4/Q5/Q6 while using Q3 for the largest expert matrices. This would trade
+some of the 8.57 tok/s gain for better coding fidelity.
+
+The next quality/speed step is a calibrated IQ3 or IQ2 conversion using
+`llama-imatrix` and representative code, text, and long-context samples. IQ3
+was slower than Q3 in the current placement, so it should only be revisited
+with an improved tensor mix or more GPU-resident expert work. IQ2 is the first
+likely quantization to cross 10 tok/s, but it requires explicit acceptance of
+larger quality loss.
+
+### 5. Speculative or multi-token decoding
+
+Speculative decoding could raise output tok/s without reducing the main model
+precision, provided a compatible small draft model has a high acceptance rate.
+The converted 0731 GGUF currently skips DeepSeek-V4 MTP/DSpark tensors, so
+native MTP speculation would require extending the conversion and validating
+those tensors. A separate draft model is simpler to prototype, but its token
+agreement with DeepSeek-V4 must be measured before expecting a gain.
+
+### 6. Multi-GPU and backend comparisons
+
+The RX 9070 XT-only path is currently preferred. CUDA+ROCm layer splitting
+gave only a small decode improvement on the full model, while Vulkan hetero
+was substantially slower. Re-test hetero placement only after Q3 or IQ2
+changes the memory balance; otherwise PCIe synchronization is likely to erase
+the benefit.
+
+Every optimization candidate should use the same 4K prompt/256-token decode
+benchmark, report prompt and decode tok/s separately, and pass the generated
+C++ compile, randomized, large-input, and sanitizer checks before adoption.
+
 ## Recommended Q2 execution configuration
 
 The best measured decode path keeps the dense/non-MoE work and KV cache on the GPU while placing MoE expert tensors on the CPU:
@@ -495,6 +623,24 @@ Set `DS4F_CODEX_WORKDIR` when a resumed session must run from a specific reposit
 ```bash
 DS4F_CODEX_WORKDIR=/path/to/worktree \
 ./run-codex-ds4f.sh exec resume SESSION_ID "Continue the previous task."
+```
+
+Persistent agent cache snapshots are opt-in because they retain conversation state on disk. Set `DS4F_CODEX_AUTO_CACHE=1` or `DS4F_CLAUDE_AUTO_CACHE=1` to restore the newest saved slot before the agent starts and save the completed slot when it exits:
+
+```bash
+DS4F_CODEX_AUTO_CACHE=1 \
+DS4F_SLOT_CACHE_MAX_BYTES=8589934592 \
+DS4F_SLOT_CACHE_MAX_ENTRIES=16 \
+./run-codex-ds4f.sh
+```
+
+The default cache directory is the server's per-model/context slot directory, for example `.cache/laguna-iq3-32k-agent-slots`. Set `DS4F_SLOT_CACHE_PATH` when the server uses a custom `--slot-save-path`; set `DS4F_CLAUDE_CACHE_PROFILE` for Claude when using a profile other than `32k-agent`. Automatic snapshots are named, indexed, and evicted by least-recent use under both limits. The restored state still goes through llama.cpp's longest-common-prefix matcher, so a changed system prompt or tool schema is safely re-prefilled instead of being treated as an exact hit.
+
+Automatic saving occurs once after the agent process exits, not during every token decode. This keeps large 128K/256K KV writes bounded and avoids adding disk I/O to the generation path. Inspect the persistent index with:
+
+```bash
+DS4F_SLOT_CACHE_PATH=.cache/laguna-iq3-32k-agent-slots \
+./ds4f-system-cache.sh auto-status
 ```
 
 The `/models` and `/v1/models` responses now include stable `slug` and `display_name` fields alongside the model identifier, so Codex can load local model metadata without its missing-field fallback. The server still skips unsupported Responses `namespace` tools. Ordinary function tools used for shell commands and file operations remain available.

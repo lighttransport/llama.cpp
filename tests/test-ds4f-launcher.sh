@@ -58,6 +58,56 @@ grep -Fxq -- '--cache-ram' "$TMP/server-args"
 grep -Fxq -- '8192' "$TMP/server-args"
 grep -Fxq -- '--cache-idle-slots' "$TMP/server-args"
 
+cat > "$TMP/fit-rocm" <<'EOF'
+#!/bin/bash
+printf '%s\n' 'Host 1 1 1' 'ROCm0 1 1 1'
+EOF
+
+cat > "$TMP/rocm-smi" <<'EOF'
+#!/bin/bash
+printf '%s\n' 'device,total,used' '0,20971520000,0'
+EOF
+
+cat > "$TMP/recording-server" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$@" > "${DS4F_TEST_SPEED_ARGS:?}"
+exit 0
+EOF
+
+chmod +x "$TMP/fit-rocm" "$TMP/rocm-smi" "$TMP/recording-server"
+
+DS4F_MODEL="$TMP/model.gguf" \
+DS4F_MODEL_QUANT=full-mxfp4 \
+DS4F_DEVICE=ROCm0 \
+DS4F_SERVER_BIN="$TMP/recording-server" \
+DS4F_FIT_PARAMS_BIN="$TMP/fit-rocm" \
+DS4F_AMD_SMI_BIN="$TMP/rocm-smi" \
+DS4F_TEST_SPEED_ARGS="$TMP/speed-args" \
+DS4F_SLOT_SAVE_PATH="$TMP/speed-slots" \
+DS4F_CONTEXT_PROFILE=4k-speed \
+DS4F_N_CPU_MOE=42 \
+DS4F_THREADS=16 \
+DS4F_THREADS_BATCH=24 \
+DS4F_BATCH_SIZE=256 \
+DS4F_UBATCH_SIZE=64 \
+DS4F_RUNTIME_WATCHDOG=0 \
+DS4F_RUNTIME_STARTUP_GRACE_SECONDS=0 \
+"$ROOT/run-ds4f-speed.sh" > "$TMP/speed.log" 2>&1
+
+grep -Fq 'Context profile: 4k-speed (4096 tokens)' "$TMP/speed.log"
+grep -Fq 'Starting llama-server with ROCm0 (none split)' "$TMP/speed.log"
+grep -Fxq -- 'ROCm0' "$TMP/speed-args"
+grep -Fxq -- '--n-cpu-moe' "$TMP/speed-args"
+grep -Fxq -- '42' "$TMP/speed-args"
+grep -Fxq -- '-t' "$TMP/speed-args"
+grep -Fxq -- '16' "$TMP/speed-args"
+grep -Fxq -- '-tb' "$TMP/speed-args"
+grep -Fxq -- '24' "$TMP/speed-args"
+grep -Fxq -- '-b' "$TMP/speed-args"
+grep -Fxq -- '256' "$TMP/speed-args"
+grep -Fxq -- '-ub' "$TMP/speed-args"
+grep -Fxq -- '64' "$TMP/speed-args"
+
 cat > "$TMP/codex" <<'EOF'
 #!/bin/bash
 printf '%s\n' "$@" > "${DS4F_TEST_CODEX_ARGS:?}"
@@ -80,6 +130,27 @@ if DS4F_CODEX_SKIP_PREFLIGHT=1 DS4F_CODEX_PREFLIGHT_TIMEOUT=0 CODEX_BIN="$TMP/co
     exit 1
 fi
 grep -Fq 'must be positive integers' "$TMP/codex-invalid.log"
+if DS4F_CODEX_SKIP_PREFLIGHT=1 DS4F_CODEX_AUTO_CACHE=2 CODEX_BIN="$TMP/codex" "$ROOT/run-codex-ds4f.sh" > "$TMP/codex-auto-invalid.log" 2>&1; then
+    echo "Codex accepted an invalid automatic cache setting" >&2
+    exit 1
+fi
+grep -Fq 'DS4F_CODEX_AUTO_CACHE must be 0 or 1' "$TMP/codex-auto-invalid.log"
+
+cat > "$TMP/cache-helper" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$1" >> "${DS4F_TEST_CACHE_HELPER_LOG:?}"
+EOF
+chmod +x "$TMP/cache-helper"
+DS4F_TEST_CACHE_HELPER_LOG="$TMP/codex-cache-helper.log" \
+DS4F_TEST_CODEX_ARGS="$TMP/codex-auto-args" \
+DS4F_CODEX_SKIP_PREFLIGHT=1 \
+DS4F_CODEX_AUTO_CACHE=1 \
+DS4F_SLOT_CACHE_HELPER="$TMP/cache-helper" \
+DS4F_SLOT_CACHE_PATH="$TMP/cache" \
+CODEX_BIN="$TMP/codex" \
+"$ROOT/run-codex-ds4f.sh" exec --ephemeral "automatic cache wrapper test"
+grep -Fxq 'auto-restore' "$TMP/codex-cache-helper.log"
+grep -Fxq 'auto-save' "$TMP/codex-cache-helper.log"
 
 cat > "$TMP/claude" <<'EOF'
 #!/bin/bash
@@ -105,6 +176,64 @@ if DS4F_CLAUDE_SKIP_PREFLIGHT=1 DS4F_CLAUDE_PREFLIGHT_INTERVAL=0 CLAUDE_BIN="$TM
     exit 1
 fi
 grep -Fq 'must be positive integers' "$TMP/claude-invalid.log"
+if DS4F_CLAUDE_SKIP_PREFLIGHT=1 DS4F_CLAUDE_AUTO_CACHE=2 CLAUDE_BIN="$TMP/claude" "$ROOT/run-claude-ds4f.sh" > "$TMP/claude-auto-invalid.log" 2>&1; then
+    echo "Claude accepted an invalid automatic cache setting" >&2
+    exit 1
+fi
+grep -Fq 'DS4F_CLAUDE_AUTO_CACHE must be 0 or 1' "$TMP/claude-auto-invalid.log"
+
+DS4F_TEST_CACHE_HELPER_LOG="$TMP/claude-cache-helper.log" \
+DS4F_TEST_CLAUDE_ARGS="$TMP/claude-auto-args" \
+DS4F_TEST_CLAUDE_ENV="$TMP/claude-auto-env" \
+DS4F_CLAUDE_SKIP_PREFLIGHT=1 \
+DS4F_CLAUDE_AUTO_CACHE=1 \
+DS4F_SLOT_CACHE_HELPER="$TMP/cache-helper" \
+DS4F_SLOT_CACHE_PATH="$TMP/cache" \
+CLAUDE_BIN="$TMP/claude" \
+"$ROOT/run-claude-ds4f.sh" --print "automatic cache wrapper test"
+grep -Fxq 'auto-restore' "$TMP/claude-cache-helper.log"
+grep -Fxq 'auto-save' "$TMP/claude-cache-helper.log"
+
+mkdir -p "$TMP/cache-bin" "$TMP/cache"
+cat > "$TMP/cache-bin/curl" <<'EOF'
+#!/bin/bash
+set -euo pipefail
+cache_dir=${DS4F_TEST_CACHE_DIR:?}
+filename=
+for arg in "$@"; do
+    if [[ "$arg" == *'"filename"'* ]]; then
+        filename=$(jq -er '.filename' <<< "$arg")
+    fi
+done
+if [[ "$*" == *'action=save'* ]]; then
+    : > "$cache_dir/$filename"
+    printf '{"id_slot":0,"filename":"%s","n_saved":1,"n_written":1}\n' "$filename"
+elif [[ "$*" == *'action=restore'* ]]; then
+    printf '{"id_slot":0,"filename":"%s","n_restored":1,"n_read":1}\n' "$filename"
+else
+    exit 1
+fi
+EOF
+chmod +x "$TMP/cache-bin/curl"
+PATH="$TMP/cache-bin:$PATH" \
+DS4F_TEST_CACHE_DIR="$TMP/cache" \
+DS4F_SERVER_URL=http://127.0.0.1:8080 \
+DS4F_SLOT_CACHE_PATH="$TMP/cache" \
+DS4F_SLOT_CACHE_MAX_ENTRIES=1 \
+"$ROOT/ds4f-system-cache.sh" auto-save >/dev/null
+sleep 1
+PATH="$TMP/cache-bin:$PATH" \
+DS4F_TEST_CACHE_DIR="$TMP/cache" \
+DS4F_SERVER_URL=http://127.0.0.1:8080 \
+DS4F_SLOT_CACHE_PATH="$TMP/cache" \
+DS4F_SLOT_CACHE_MAX_ENTRIES=1 \
+"$ROOT/ds4f-system-cache.sh" auto-save >/dev/null
+[[ $(jq '.entries | length' "$TMP/cache/index.json") == 1 ]]
+PATH="$TMP/cache-bin:$PATH" \
+DS4F_TEST_CACHE_DIR="$TMP/cache" \
+DS4F_SERVER_URL=http://127.0.0.1:8080 \
+DS4F_SLOT_CACHE_PATH="$TMP/cache" \
+"$ROOT/ds4f-system-cache.sh" auto-restore >/dev/null
 
 cat > "$TMP/exiting-server" <<'EOF'
 #!/bin/bash

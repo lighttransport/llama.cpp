@@ -3063,7 +3063,8 @@ static common_chat_params common_chat_templates_apply_jinja(const struct common_
         }
     }
 
-    if (src.find("<|channel|>") == std::string::npos) {
+    if (src.find("<|channel|>") == std::string::npos &&
+        src.find("llama.cpp:preserve-developer-role") == std::string::npos) {
         // map developer to system for all models except for GPT-OSS
         workaround::map_developer_role_to_system(params.messages);
     }
