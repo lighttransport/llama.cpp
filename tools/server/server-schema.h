@@ -6,10 +6,12 @@
 #include "sampling.h"
 #include "speculative.h"
 
+#include <algorithm>
 #include <climits>
 #include <functional>
 #include <limits>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -44,20 +46,36 @@ struct field {
     virtual void eval(field_eval_context & ctx, const json & data) = 0;
 };
 
-template <typename T = int32_t>
 struct field_num : public field {
-    T & val;
-    T min = std::numeric_limits<T>::lowest();
-    T max = std::numeric_limits<T>::max();
+    long double min = std::numeric_limits<int32_t>::lowest();
+    long double max = std::numeric_limits<int32_t>::max();
     bool is_hard_limit = false; // if true, throw error if the value is invalid
-    field_num(const char * n, T & val) : field(n), val(val) {}
+    std::function<void(const char *, const json &)> eval_value;
+
+    template<typename T>
+    field_num(const char * n, T & val) : field(n),
+        min(std::numeric_limits<T>::lowest()),
+        max(std::numeric_limits<T>::max()),
+        eval_value([this, &val](const char * name, const json & data) {
+            T value = data.at(name).template get<T>();
+            if (!is_hard_limit) {
+                value = static_cast<T>(std::max(min, std::min(max, static_cast<long double>(value))));
+            } else if (value < min || value > max) {
+                throw std::invalid_argument(std::string("Value must be between ") +
+                                            std::to_string(min) + " <= value <= " +
+                                            std::to_string(max) + ", but got " +
+                                            std::to_string(value));
+            }
+            val = value;
+        }) {}
+
     // limits are inclusive, min <= value <= max
-    field_num * set_limits(T min, T max) {
+    field_num * set_limits(long double min, long double max) {
         this->min = min;
         this->max = max;
         return this;
     }
-    field_num * set_hard_limits(T min, T max) {
+    field_num * set_hard_limits(long double min, long double max) {
         set_limits(min, max);
         is_hard_limit = true;
         return this;

@@ -14,12 +14,13 @@
 #include <string.h>
 
 #include <algorithm>
-#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <string>
 #include <vector>
 
+#include "../../ggml/src/ggml-fs.h"
+namespace fs = ggml_fs;
 
 static const char * mime_from_ext(const std::string & name) {
     auto ext = name.rfind('.');
@@ -52,8 +53,8 @@ static uint64_t fnv_hash(const uint8_t * data, size_t len) {
     return hash;
 }
 
-static bool read_file(const std::filesystem::path & path, std::vector<unsigned char> & out) {
-    std::ifstream f(path, std::ios::binary | std::ios::ate);
+static bool read_file(const fs::path & path, std::vector<unsigned char> & out) {
+    std::ifstream f(path.c_str(), std::ios::binary | std::ios::ate);
     if (!f) {
         fprintf(stderr, "embed: cannot open %s\n", path.string().c_str());
         return false;
@@ -136,7 +137,7 @@ static std::string fmt(const char * pattern, ...) {
 
 struct asset_entry {
     std::string           name;
-    std::filesystem::path path;
+    fs::path              path;
 };
 
 int main(int argc, char ** argv) {
@@ -149,15 +150,15 @@ int main(int argc, char ** argv) {
     const std::string out_h     = argv[2];
     const std::string asset_dir = (argc >= 4) ? argv[3] : std::string();
 
-    const bool        use_gzip = !asset_dir.empty() && std::filesystem::exists(asset_dir + "/_gzip");
+    const bool        use_gzip = !asset_dir.empty() && fs::exists(asset_dir + "/_gzip");
     const std::string in_dir   = use_gzip ? (asset_dir + "/_gzip") : asset_dir;
 
     std::vector<asset_entry> assets;
     if (!in_dir.empty()) {
-        const std::filesystem::path dir = in_dir;
+        const fs::path dir = in_dir;
 
         std::error_code ec;
-        std::filesystem::recursive_directory_iterator it(dir, ec);
+        fs::recursive_directory_iterator it(dir, fs::directory_options::none, ec);
         if (ec) {
             fprintf(stderr, "embed: cannot iterate %s: %s\n", argv[3], ec.message().c_str());
             return 1;

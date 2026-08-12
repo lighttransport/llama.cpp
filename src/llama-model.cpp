@@ -1540,7 +1540,11 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
             }
         }
     }
-    ml.done_getting_tensors();
+    // K3 GGUFs carry auxiliary packed tensors which are not part of the
+    // llama.cpp graph (the routed latent projections are the canonical path).
+    // Permit those file-local extras while still validating every tensor used
+    // by the model graph.
+    ml.done_getting_tensors(arch == LLM_ARCH_KIMI_LINEAR);
 
     // Tied NVFP4 output is valid when no separate LM-head scale tensors are present.
     // If sidecar scales exist, the output weight must be an actual output tensor.

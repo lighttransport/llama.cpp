@@ -584,21 +584,14 @@ static bool has_value(const json & data, const char * n) {
     return it != data.end() && !it->is_null();
 }
 
-template <typename T>
-void field_num<T>::eval(field_eval_context & ctx, const json & data) {
+void field_num::eval(field_eval_context & ctx, const json & data) {
     for (const auto & n : name) {
         if (has_value(data, n)) {
             handle_with_catch(n, [&]() {
                 if (custom_handler) {
-                custom_handler(ctx, data);
-                } else if (!is_hard_limit) {
-                    val = std::max(min, std::min(max, data.at(n).template get<T>()));
+                    custom_handler(ctx, data);
                 } else {
-                    T tmp = data.at(n).template get<T>();
-                    if (tmp < min || tmp > max) {
-                        throw std::invalid_argument(std::string("Value must be between ") + std::to_string(min) + " <= value <= " + std::to_string(max) + ", but got " + std::to_string(tmp));
-                    }
-                    val = tmp;
+                    eval_value(n, data);
                 }
             });
             return;

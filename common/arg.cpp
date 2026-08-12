@@ -10,6 +10,7 @@
 #include "sampling.h"
 #include "speculative.h"
 #include "preset.h"
+#include "../ggml/src/ggml-fs.h"
 
 // fix problem with std::min and std::max
 #if defined(_WIN32)
@@ -29,7 +30,6 @@
 #include <climits>
 #include <cmath>
 #include <cstdarg>
-#include <filesystem>
 #include <fstream>
 #include <list>
 #include <regex>
@@ -38,6 +38,8 @@
 #include <system_error>
 #include <thread> // for hardware_concurrency
 #include <vector>
+
+namespace fs = ggml_fs;
 
 #ifndef __EMSCRIPTEN__
 #ifdef __linux__
@@ -729,7 +731,7 @@ static void common_params_apply_system_config(common_params & params, llama_exam
     std::vector<std::string> found;
     for (const auto & path : paths) {
         std::error_code ec;
-        if (std::filesystem::exists(path, ec)) {
+        if (fs::exists(path, ec)) {
             found.push_back(path);
         }
     }
@@ -3809,7 +3811,7 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
         [](common_params & params, const std::string & value) {
             params.path_prompts_log_dir = value;
             std::error_code ec;
-            std::filesystem::create_directories(value, ec);
+            fs::create_directories(value, ec);
             if (ec) {
                 fprintf(stderr, "warning: failed to create prompts-log-dir '%s': %s\n", value.c_str(), ec.message().c_str());
             }

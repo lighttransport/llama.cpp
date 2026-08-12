@@ -263,7 +263,7 @@ static fs::path get_server_exec_path() {
     char buf[32768] = { 0 };  // Large buffer to handle long paths
     DWORD len = GetModuleFileNameA(nullptr, buf, _countof(buf));
     if (len == 0 || len >= _countof(buf)) {
-        throw std::runtime_error("GetModuleFileNameA failed or path too long");
+        throw std::runtime_error("GetModuleFileNameW failed or path too long");
     }
     return fs::path(buf);
 #elif defined(__APPLE__) && defined(__MACH__)

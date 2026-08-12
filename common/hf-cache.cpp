@@ -495,6 +495,40 @@ std::string finalize_file(const hf_file & file) {
     return file.final_path;
 }
 
+static uintmax_t remove_cached_path(const fs::path & path, std::error_code & ec) {
+    ec.clear();
+
+    if (!fs::exists(path, ec)) {
+        if (ec) {
+            return 0;
+        }
+        return 0;
+    }
+
+    uintmax_t removed = 0;
+    if (fs::is_directory(path, ec) && !fs::is_symlink(path)) {
+        if (ec) {
+            return removed;
+        }
+        for (const auto & entry : fs::directory_iterator(path, ec)) {
+            if (ec) {
+                return removed;
+            }
+            removed += remove_cached_path(entry.path(), ec);
+            if (ec) {
+                return removed;
+            }
+        }
+    } else if (ec) {
+        return removed;
+    }
+
+    if (fs::remove(path, ec)) {
+        ++removed;
+    }
+    return removed;
+}
+
 bool remove_cached_repo(const std::string & repo_id) {
     if (!is_valid_repo_id(repo_id)) {
         LOG_WRN("%s: invalid repository: %s\n", __func__, repo_id.c_str());
@@ -502,7 +536,7 @@ bool remove_cached_repo(const std::string & repo_id) {
     }
     fs::path repo_path = get_repo_path(repo_id);
     std::error_code ec;
-    auto removed = fs::remove_all(repo_path, ec);
+    auto removed = remove_cached_path(repo_path, ec);
     if (ec) {
         LOG_ERR("%s: failed to remove repo cache %s: %s\n", __func__, repo_path.string().c_str(), ec.message().c_str());
         return false;

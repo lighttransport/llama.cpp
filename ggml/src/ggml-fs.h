@@ -1,7 +1,6 @@
 #pragma once
 
-// Minimal filesystem implementation for compatibility with older compilers (GCC < 9)
-// that require explicit -lstdc++fs linking for std::filesystem
+// Minimal filesystem implementation for compatibility with older compilers.
 
 #include <string>
 #include <vector>
@@ -56,6 +55,7 @@ public:
 #endif
         return s;
     }
+    std::string generic_u8string() const { return generic_string(); }
 
     operator std::string() const { return path_; }
 
@@ -91,6 +91,15 @@ public:
 #else
         return !path_.empty() && path_[0] == '/';
 #endif
+    }
+
+    path root_path() const {
+#ifdef _WIN32
+        if (path_.size() >= 2 && path_[1] == ':') {
+            return path(path_.substr(0, 2) + GGML_FS_SEP_STR);
+        }
+#endif
+        return path(is_absolute() ? GGML_FS_SEP_STR : "");
     }
 
     bool has_filename() const { return !filename().empty(); }
@@ -289,6 +298,19 @@ inline path current_path() {
     return path(".");
 }
 
+inline path current_path(std::error_code & ec) {
+    ec.clear();
+#ifdef _WIN32
+    char buf[MAX_PATH];
+    if (GetCurrentDirectoryA(MAX_PATH, buf)) return path(buf);
+#else
+    char buf[4096];
+    if (getcwd(buf, sizeof(buf))) return path(buf);
+#endif
+    ec = std::error_code(errno, std::generic_category());
+    return path();
+}
+
 // Get absolute path
 inline path absolute(const path & p) {
     if (p.is_absolute()) return p;
@@ -378,6 +400,10 @@ inline bool is_regular_file(const path & p, std::error_code & ec) {
 }
 inline bool is_directory(const path & p, std::error_code & ec) {
     return is_directory(status(p, ec));
+}
+inline bool is_symlink(const path & p, std::error_code & ec) {
+    ec.clear();
+    return is_symlink(symlink_status(p));
 }
 
 // Get file size
@@ -475,6 +501,23 @@ inline void create_symlink(const path & target, const path & link, std::error_co
 #endif
 }
 
+inline path read_symlink(const path & p, std::error_code & ec) {
+    ec.clear();
+#ifndef _WIN32
+    std::vector<char> buf(PATH_MAX);
+    ssize_t len = ::readlink(p.c_str(), buf.data(), buf.size() - 1);
+    if (len < 0) {
+        ec = std::error_code(errno, std::generic_category());
+        return path();
+    }
+    buf[static_cast<size_t>(len)] = '\0';
+    return path(std::string(buf.data(), static_cast<size_t>(len)));
+#else
+    ec = std::error_code(ENOSYS, std::generic_category());
+    return path();
+#endif
+}
+
 // Copy options
 enum class copy_options { none = 0, overwrite_existing = 1, skip_existing = 2 };
 
@@ -537,6 +580,11 @@ inline path temp_directory_path() {
     if (tmp && *tmp) return path(tmp);
     return path("/tmp");
 #endif
+}
+
+inline path temp_directory_path(std::error_code & ec) {
+    ec.clear();
+    return temp_directory_path();
 }
 
 // Filesystem error exception class
@@ -623,6 +671,9 @@ public:
         if (!state_) ec = std::error_code(errno, std::generic_category());
     }
 
+    directory_iterator(const path & p, directory_options opts, std::error_code & ec)
+        : directory_iterator(p, ec, opts) {}
+
     explicit directory_iterator(const path & p,
                                 directory_options /*opts*/ = directory_options::none)
         : state_(std::make_shared<state>()) {
@@ -649,6 +700,11 @@ public:
 
     directory_iterator & operator++() { advance(); return *this; }
     directory_iterator   operator++(int) { directory_iterator t = *this; advance(); return t; }
+    directory_iterator & increment(std::error_code & ec) {
+        ec.clear();
+        advance();
+        return *this;
+    }
 
     bool operator==(const directory_iterator & o) const {
         if (!state_ && !o.state_) return true;

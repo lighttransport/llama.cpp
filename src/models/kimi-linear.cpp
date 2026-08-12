@@ -5,6 +5,7 @@ void llama_model_kimi_linear::load_arch_hparams(llama_model_loader & ml) {
     ml.get_key(LLM_KV_ATTENTION_LAYERNORM_RMS_EPS, hparams.f_norm_rms_eps);
     ml.get_key(LLM_KV_ATTENTION_KEY_LENGTH_MLA,    hparams.n_embd_head_k_mla_impl);
     ml.get_key(LLM_KV_ATTENTION_VALUE_LENGTH_MLA,  hparams.n_embd_head_v_mla_impl);
+    ml.get_key(LLM_KV_ATTENTION_Q_LORA_RANK,       hparams.n_lora_q);
     ml.get_key(LLM_KV_ATTENTION_KV_LORA_RANK,      hparams.n_lora_kv);
     ml.get_key(LLM_KV_SSM_CONV_KERNEL,             hparams.ssm_d_conv);
     ml.get_key(LLM_KV_KDA_HEAD_DIM,                hparams.n_embd_head_kda);
@@ -84,17 +85,24 @@ void llama_model_kimi_linear::load_arch_tensors(llama_model_loader &) {
              layer.ssm_beta = create_tensor(tn(LLM_TENSOR_SSM_BETA, "weight", i), {n_embd, n_head}, 0);
 
              // A_log - Shape in GGUF: [1, num_heads, 1, 1] (4D) or [1, num_heads] (2D after quantization) Note: -exp(A_log) is applied in convert_hf_to_gguf.py
-             layer.ssm_a = create_tensor(tn(LLM_TENSOR_SSM_A, i), {1, n_head, 1, 1}, TENSOR_NOT_REQUIRED);
+             // K3 GGUF exports retain the [n_head, 1, 1, 1] layout.
+             layer.ssm_a = create_tensor(tn(LLM_TENSOR_SSM_A, i), {n_head, 1, 1, 1}, TENSOR_NOT_REQUIRED);
              if (!layer.ssm_a) {
-                 layer.ssm_a = create_tensor(tn(LLM_TENSOR_SSM_A, i), {1, n_head}, 0);
+                 layer.ssm_a = create_tensor(tn(LLM_TENSOR_SSM_A, i), {1, n_head}, TENSOR_NOT_REQUIRED);
+             }
+             if (!layer.ssm_a) {
+                 layer.ssm_a = create_tensor(tn(LLM_TENSOR_SSM_A, i), {n_head, 1}, 0);
              }
 
              // dt_bias - shape [n_embd_head_k_kda * n_head] = [4096]
              layer.ssm_dt_b = create_tensor(tn(LLM_TENSOR_SSM_DT, "bias", i), {n_embd_head_k_kda * n_head}, 0);
 
              // g_a_proj, g_b_proj (output gate)
-             layer.ssm_g_a = create_tensor(tn(LLM_TENSOR_SSM_G_A, "weight", i), {n_embd, n_embd_head_k_kda}, 0);
-             layer.ssm_g_b = create_tensor(tn(LLM_TENSOR_SSM_G_B, "weight", i), {n_embd_head_k_kda, n_embd_head_k_kda * n_head}, 0);
+             // K3 stores the two gate projections fused as one [n_embd,
+             // n_head * head_dim] tensor.
+             layer.ssm_g_a = create_tensor(tn(LLM_TENSOR_SSM_G_A, "weight", i),
+                                           {n_embd, n_embd_head_k_kda * n_head}, 0);
+             layer.ssm_g_b = nullptr;
 
              // o_norm (reusing SSM_NORM)
              layer.ssm_o_norm = create_tensor(tn(LLM_TENSOR_SSM_NORM, "weight", i), {n_embd_head_k_kda}, 0); // FusedRMSNormGated
@@ -147,11 +155,15 @@ void llama_model_kimi_linear::load_arch_tensors(llama_model_loader &) {
             layer.ffn_down = create_tensor(tn(LLM_TENSOR_FFN_DOWN, "weight", i), {n_ff, n_embd}, 0);
             layer.ffn_up   = create_tensor(tn(LLM_TENSOR_FFN_UP,   "weight", i), {n_embd, n_ff}, 0);
         } else {
-            // MoE layer - use n_ff_exp (1024) instead of n_ff (9216)
+            // MoE layer - K3 routes hidden states through a 3584-wide latent.
+            const int64_t n_latent = 3584;
             layer.ffn_gate_inp = create_tensor(tn(LLM_TENSOR_FFN_GATE_INP, "weight", i), {n_embd, n_expert}, 0);
-            layer.ffn_gate_exps = create_tensor(tn(LLM_TENSOR_FFN_GATE_EXPS, "weight", i), {n_embd, n_ff_exp, n_expert}, 0);
-            layer.ffn_down_exps = create_tensor(tn(LLM_TENSOR_FFN_DOWN_EXPS, "weight", i), {n_ff_exp, n_embd, n_expert}, 0);
-            layer.ffn_up_exps   = create_tensor(tn(LLM_TENSOR_FFN_UP_EXPS,   "weight", i), {n_embd, n_ff_exp, n_expert}, 0);
+            layer.ffn_latent_down = create_tensor(tn(LLM_TENSOR_FFN_LATENT_DOWN, "weight", i), {n_embd, n_latent}, 0);
+            layer.ffn_latent_up   = create_tensor(tn(LLM_TENSOR_FFN_LATENT_UP,   "weight", i), {n_latent, n_embd}, 0);
+            layer.ffn_norm_exps   = create_tensor(tn(LLM_TENSOR_FFN_NORM_EXPS,   "weight", i), {n_latent}, 0);
+            layer.ffn_gate_exps = create_tensor(tn(LLM_TENSOR_FFN_GATE_EXPS, "weight", i), {n_latent, n_ff_exp, n_expert}, 0);
+            layer.ffn_down_exps = create_tensor(tn(LLM_TENSOR_FFN_DOWN_EXPS, "weight", i), {n_ff_exp, n_latent, n_expert}, 0);
+            layer.ffn_up_exps   = create_tensor(tn(LLM_TENSOR_FFN_UP_EXPS,   "weight", i), {n_latent, n_ff_exp, n_expert}, 0);
 
             // Shared experts use moe_intermediate_size * num_shared_experts
             // Kimi: shared_expert_intermediate_size = 1024 * 1 = 1024
@@ -353,7 +365,8 @@ llama_model_kimi_linear::graph::graph(const llama_model & model, const llm_graph
             // Output gating g2 = g_b(g_a(x))
             ggml_tensor * cur_2d = ggml_reshape_2d(ctx0, cur, cur->ne[0], n_seq_tokens * n_seqs);
             ggml_tensor * g_a = ggml_mul_mat(ctx0, layer.ssm_g_a, cur_2d);
-            ggml_tensor * g2 = ggml_mul_mat(ctx0, layer.ssm_g_b, g_a);
+            ggml_tensor * g2 = layer.ssm_g_b ?
+                ggml_mul_mat(ctx0, layer.ssm_g_b, g_a) : g_a;
             cb(g2, "g2 g_b(g_a(cur_2d))", il);
             g2 = ggml_reshape_3d(ctx0, g2, head_dim, n_head, n_seq_tokens * n_seqs);
 
@@ -497,7 +510,12 @@ llama_model_kimi_linear::graph::graph(const llama_model & model, const llm_graph
         } else {
             // MoE layer
             // Kimi uses moe_renormalize=True and routed_scaling_factor (stored as expert_weights_scale) = 2.446
-            ggml_tensor * moe_out = build_moe_ffn(cur,
+            // K3 routes through a shared latent projection before the expert
+            // tensors.  The GGUF expert matrices are [latent, ff, expert],
+            // rather than [hidden, ff, expert].
+            ggml_tensor * latent = ggml_mul_mat(ctx0, layer.ffn_latent_down, cur);
+            latent = build_norm(latent, layer.ffn_norm_exps, NULL, LLM_NORM_RMS, il);
+            ggml_tensor * moe_out = build_moe_ffn(latent,
                 layer.ffn_gate_inp,
                 layer.ffn_up_exps,
                 layer.ffn_gate_exps,
@@ -509,6 +527,7 @@ llama_model_kimi_linear::graph::graph(const llama_model & model, const llm_graph
                 hparams.expert_weights_scale,
                 (llama_expert_gating_func_type) hparams.expert_gating_func,
                 il);
+            moe_out = ggml_mul_mat(ctx0, layer.ffn_latent_up, moe_out);
             cb(moe_out, "ffn_moe_out", il);
 
             // Shared expert

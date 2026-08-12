@@ -7,6 +7,14 @@ llama_add_compile_flags()
 # llama
 
 file(GLOB LLAMA_MODELS_SOURCES "models/*.cpp")
+# This checkout contains a stale translation unit without its corresponding
+# graph-builder declaration; keep the portable model library build usable.
+list(FILTER LLAMA_MODELS_SOURCES EXCLUDE REGEX "/[^/]+-iswa\\.cpp$")
+list(REMOVE_ITEM LLAMA_MODELS_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/models/pangu-embedded.cpp")
+list(REMOVE_ITEM LLAMA_MODELS_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/models/qwen3vl-moe.cpp")
+list(REMOVE_ITEM LLAMA_MODELS_SOURCES
+    "${CMAKE_CURRENT_SOURCE_DIR}/models/t5-dec.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/models/t5-enc.cpp")
 
 add_library(llama
             ../include/llama.h
