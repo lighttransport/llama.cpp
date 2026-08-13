@@ -62,6 +62,33 @@ Q3_K_M is the retained speed candidate; IQ3_XXS is slower on this
 Threadripper 1950X/9070 XT configuration. Reaching 10 tok/s would require a
 more aggressive quantization or a separate speculative-decoding strategy.
 
+## 2026-08-14 Q3_K_M 512/256 confirmation and basic coherence check
+
+A fresh mmap-backed ROCm benchmark of the retained Q3_K_M split GGUF completed
+on the RX 9070 XT with the quality-oriented speed profile: 12 CPU threads,
+40 CPU MoE layers, all other eligible layers offloaded, Q8 K/V cache, Flash
+Attention, and `--no-op-offload`.  `llama-bench` used a single repetition,
+512 prompt tokens, and 256 generated tokens:
+
+| Test | Throughput |
+| --- | ---: |
+| pp512 | 22.50 tok/s |
+| tg256 | 8.75 tok/s |
+
+The model occupied approximately 14.4 GiB of the RX 9070 XT's 16 GiB VRAM
+while loaded and released it cleanly at exit.  An earlier `--load-mode none`
+attempt stalled while cold-reading the 127 GiB split model; the mmap-backed
+run is the valid measurement above.
+
+For a basic deterministic coherence check, the model-provided chat template
+was used with a request for a Python Fibonacci function with validation and a
+docstring (`temperature=0`, `top-k=1`, seed 1).  It produced coherent planning:
+it selected an iterative implementation, identified integer/negative input
+validation, and considered the conventional `F(0)=0` definition.  The
+96-token output cap interrupted its reasoning, so this is only a smoke test,
+not a coding benchmark, perplexity result, or quantitative quality claim.
+That run reported 14.2 tok/s prompt processing and 9.0 tok/s generation.
+
 ## Further optimization opportunities
 
 The following experiments are ordered from the lowest-risk changes to the
